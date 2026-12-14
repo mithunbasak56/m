@@ -1,0 +1,350 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated operator workspace preferences.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "activeCompanyId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "createdAt", "updatedAt"]
+    },
+    "UserMembership": {
+      "title": "UserMembership",
+      "description": "Company membership reference for multi-PC switching.",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyName": { "type": "string", "maxLength": 160 },
+        "role": { "type": "string", "enum": ["owner", "accountant", "operator"] },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["companyId", "companyName", "role", "joinedAt"]
+    },
+    "Company": {
+      "title": "Company",
+      "description": "Company profile, GST registration, opening balances, and invoice counters.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 160 },
+        "gstin": { "type": "string", "maxLength": 15 },
+        "stateCode": { "type": "string", "maxLength": 2 },
+        "stateName": { "type": "string", "maxLength": 64 },
+        "address": { "type": "string", "maxLength": 300 },
+        "phone": { "type": "string", "maxLength": 24 },
+        "email": { "type": "string", "maxLength": 120 },
+        "financialYear": { "type": "string", "maxLength": 16 },
+        "openingCash": { "type": "number" },
+        "openingBank": { "type": "number" },
+        "openingCapital": { "type": "number" },
+        "nextSalesSeq": { "type": "integer" },
+        "nextPurchaseSeq": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "stateCode",
+        "stateName",
+        "financialYear",
+        "openingCash",
+        "openingBank",
+        "openingCapital",
+        "nextSalesSeq",
+        "nextPurchaseSeq",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CompanyMember": {
+      "title": "CompanyMember",
+      "description": "Authorized team member for a company workspace.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["owner", "accountant", "operator"] },
+        "terminalName": { "type": "string", "maxLength": 80 },
+        "joinCode": { "type": "string", "maxLength": 32 },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "terminalName", "joinedAt"]
+    },
+    "JoinCode": {
+      "title": "JoinCode",
+      "description": "Terminal pairing code for linking additional Windows PCs.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["accountant", "operator"] },
+        "active": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "role", "active", "createdBy", "createdAt"]
+    },
+    "Terminal": {
+      "title": "Terminal",
+      "description": "Registered Windows desktop or browser workstation connected to the company.",
+      "type": "object",
+      "properties": {
+        "terminalId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 80 },
+        "platform": { "type": "string", "maxLength": 64 },
+        "operatorUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "operatorName": { "type": "string", "maxLength": 120 },
+        "lastSyncAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["terminalId", "name", "platform", "operatorUid", "operatorName", "lastSyncAt"]
+    },
+    "InventoryItem": {
+      "title": "InventoryItem",
+      "description": "Product or SKU tracked in inventory with HSN, pricing, GST rate, and stock levels.",
+      "type": "object",
+      "properties": {
+        "sku": { "type": "string", "maxLength": 40 },
+        "name": { "type": "string", "maxLength": 160 },
+        "category": { "type": "string", "maxLength": 80 },
+        "hsnCode": { "type": "string", "maxLength": 12 },
+        "unit": { "type": "string", "maxLength": 16 },
+        "purchasePrice": { "type": "number" },
+        "sellingPrice": { "type": "number" },
+        "gstRate": { "type": "number" },
+        "openingStock": { "type": "number" },
+        "currentStock": { "type": "number" },
+        "reorderLevel": { "type": "number" },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "sku",
+        "name",
+        "category",
+        "hsnCode",
+        "unit",
+        "purchasePrice",
+        "sellingPrice",
+        "gstRate",
+        "openingStock",
+        "currentStock",
+        "reorderLevel",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Party": {
+      "title": "Party",
+      "description": "Customer or supplier account with GSTIN and state details.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 160 },
+        "type": { "type": "string", "enum": ["customer", "supplier", "both"] },
+        "gstin": { "type": "string", "maxLength": 15 },
+        "stateCode": { "type": "string", "maxLength": 2 },
+        "stateName": { "type": "string", "maxLength": 64 },
+        "phone": { "type": "string", "maxLength": 24 },
+        "email": { "type": "string", "maxLength": 120 },
+        "address": { "type": "string", "maxLength": 300 },
+        "openingBalance": { "type": "number" },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "type", "stateCode", "stateName", "openingBalance", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Voucher": {
+      "title": "Voucher",
+      "description": "Accounting voucher for Sales, Purchase, Expense, Receipt, Payment, or Stock Adjustment.",
+      "type": "object",
+      "properties": {
+        "voucherType": { "type": "string", "enum": ["sales", "purchase", "expense", "receipt", "payment", "stock_adjustment"] },
+        "voucherNumber": { "type": "string", "maxLength": 40 },
+        "date": { "type": "string", "maxLength": 10 },
+        "dueDate": { "type": "string", "maxLength": 10 },
+        "partyId": { "type": "string", "maxLength": 128 },
+        "partyName": { "type": "string", "maxLength": 160 },
+        "partyGstin": { "type": "string", "maxLength": 15 },
+        "partyStateCode": { "type": "string", "maxLength": 2 },
+        "supplyType": { "type": "string", "enum": ["intra", "inter", "na"] },
+        "paymentMode": { "type": "string", "enum": ["cash", "bank", "credit", "na"] },
+        "paidAmount": { "type": "number" },
+        "taxableAmount": { "type": "number" },
+        "cgstAmount": { "type": "number" },
+        "sgstAmount": { "type": "number" },
+        "igstAmount": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "cogsAmount": { "type": "number" },
+        "expenseCategory": { "type": "string", "maxLength": 64 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["posted", "paid", "partial", "void"] },
+        "reverseCharge": { "type": "boolean" },
+        "extraChargeLabel": { "type": "string", "maxLength": 64 },
+        "extraChargeAmount": { "type": "number" },
+        "extraChargeGstRate": { "type": "number" },
+        "extraChargeRcm": { "type": "boolean" },
+        "extraChargeMode": { "type": "string", "enum": ["bill", "cash", "bank"] },
+        "rcmCgstAmount": { "type": "number" },
+        "rcmSgstAmount": { "type": "number" },
+        "rcmIgstAmount": { "type": "number" },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "voucherType",
+        "voucherNumber",
+        "date",
+        "partyName",
+        "supplyType",
+        "paymentMode",
+        "paidAmount",
+        "taxableAmount",
+        "cgstAmount",
+        "sgstAmount",
+        "igstAmount",
+        "totalAmount",
+        "cogsAmount",
+        "status",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "VoucherLine": {
+      "title": "VoucherLine",
+      "description": "Individual product or adjustment line belonging to a voucher.",
+      "type": "object",
+      "properties": {
+        "voucherId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "voucherType": { "type": "string", "enum": ["sales", "purchase", "stock_adjustment"] },
+        "voucherNumber": { "type": "string", "maxLength": 40 },
+        "date": { "type": "string", "maxLength": 10 },
+        "itemId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "itemName": { "type": "string", "maxLength": 160 },
+        "sku": { "type": "string", "maxLength": 40 },
+        "hsnCode": { "type": "string", "maxLength": 12 },
+        "unit": { "type": "string", "maxLength": 16 },
+        "qty": { "type": "number" },
+        "rate": { "type": "number" },
+        "discountPct": { "type": "number" },
+        "gstRate": { "type": "number" },
+        "taxableValue": { "type": "number" },
+        "cgstAmount": { "type": "number" },
+        "sgstAmount": { "type": "number" },
+        "igstAmount": { "type": "number" },
+        "lineTotal": { "type": "number" },
+        "costAtSale": { "type": "number" },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "voucherId",
+        "voucherType",
+        "voucherNumber",
+        "date",
+        "itemId",
+        "itemName",
+        "sku",
+        "hsnCode",
+        "unit",
+        "qty",
+        "rate",
+        "discountPct",
+        "gstRate",
+        "taxableValue",
+        "cgstAmount",
+        "sgstAmount",
+        "igstAmount",
+        "lineTotal",
+        "costAtSale",
+        "createdBy",
+        "createdAt"
+      ]
+    },
+    "GstFiling": {
+      "title": "GstFiling",
+      "description": "GSTR-1 and GSTR-3B filing status and summary log.",
+      "type": "object",
+      "properties": {
+        "returnType": { "type": "string", "enum": ["GSTR-1", "GSTR-3B"] },
+        "period": { "type": "string", "maxLength": 7 },
+        "status": { "type": "string", "enum": ["draft", "ready", "filed"] },
+        "arn": { "type": "string", "maxLength": 40 },
+        "filedDate": { "type": "string", "maxLength": 10 },
+        "taxableTotal": { "type": "number" },
+        "taxTotal": { "type": "number" },
+        "itcTotal": { "type": "number" },
+        "netPayable": { "type": "number" },
+        "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "returnType",
+        "period",
+        "status",
+        "taxableTotal",
+        "taxTotal",
+        "itcTotal",
+        "netPayable",
+        "updatedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User workspace preferences."
+    },
+    "/users/{userId}/memberships/{companyId}": {
+      "schema": { "$ref": "#/entities/UserMembership" },
+      "description": "Companies the user has created or joined."
+    },
+    "/companies/{companyId}": {
+      "schema": { "$ref": "#/entities/Company" },
+      "description": "Company workspace configuration and financial opening balances."
+    },
+    "/companies/{companyId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/CompanyMember" },
+      "description": "Authorized operators and accountants for a company."
+    },
+    "/companies/{companyId}/joinCodes/{codeId}": {
+      "schema": { "$ref": "#/entities/JoinCode" },
+      "description": "Terminal pairing codes for connecting additional Windows computers."
+    },
+    "/companies/{companyId}/terminals/{terminalId}": {
+      "schema": { "$ref": "#/entities/Terminal" },
+      "description": "Connected Windows computers synced to the company."
+    },
+    "/companies/{companyId}/items/{itemId}": {
+      "schema": { "$ref": "#/entities/InventoryItem" },
+      "description": "Inventory SKUs and live stock quantities."
+    },
+    "/companies/{companyId}/parties/{partyId}": {
+      "schema": { "$ref": "#/entities/Party" },
+      "description": "Customers and suppliers ledger."
+    },
+    "/companies/{companyId}/vouchers/{voucherId}": {
+      "schema": { "$ref": "#/entities/Voucher" },
+      "description": "Sales, purchase, expense, receipt, payment, and stock adjustment vouchers."
+    },
+    "/companies/{companyId}/voucherLines/{lineId}": {
+      "schema": { "$ref": "#/entities/VoucherLine" },
+      "description": "Line items for sales, purchase, and stock adjustment vouchers."
+    },
+    "/companies/{companyId}/gstFilings/{filingId}": {
+      "schema": { "$ref": "#/entities/GstFiling" },
+      "description": "GSTR-1 and GSTR-3B period filing logs."
+    }
+  }
+}

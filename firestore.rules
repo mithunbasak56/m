@@ -1,0 +1,576 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Core Primitives
+    // -------------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isCompanyOwner(companyId) {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/companies/$(companyId)) &&
+        get(/databases/$(database)/documents/companies/$(companyId)).data.ownerId == request.auth.uid;
+    }
+
+    function isCompanyMember(companyId) {
+      return isVerifiedUser() && (
+        isCompanyOwner(companyId) ||
+        exists(/databases/$(database)/documents/companies/$(companyId)/members/$(request.auth.uid))
+      );
+    }
+
+    function isNonEmptyStr(val, maxLen) {
+      return val is string && val.size() > 0 && val.size() <= maxLen;
+    }
+
+    function isOptionalStr(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isNonNegNum(val) {
+      return (val is int || val is float) && val >= 0;
+    }
+
+    function isNum(val) {
+      return (val is int || val is float);
+    }
+
+    function isOptionalBool(data, key) {
+      return !(key in data) || data[key] is bool;
+    }
+
+    function isOptionalNonNegNum(data, key) {
+      return !(key in data) || isNonNegNum(data[key]);
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints
+    // -------------------------------------------------------------------------
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'activeCompanyId', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        isNonEmptyStr(data.displayName, 120) &&
+        isOptionalStr(data, 'activeCompanyId', 128) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserMembership(data) {
+      return data.keys().hasAll(['companyId', 'companyName', 'role', 'joinedAt']) &&
+        data.keys().hasOnly(['companyId', 'companyName', 'role', 'joinedAt']) &&
+        isValidId(data.companyId) &&
+        isNonEmptyStr(data.companyName, 160) &&
+        data.role in ['owner', 'accountant', 'operator'] &&
+        data.joinedAt is timestamp;
+    }
+
+    function isValidCompany(data) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'stateCode', 'stateName', 'financialYear',
+          'openingCash', 'openingBank', 'openingCapital',
+          'nextSalesSeq', 'nextPurchaseSeq', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'name', 'gstin', 'stateCode', 'stateName', 'address',
+          'phone', 'email', 'financialYear', 'openingCash', 'openingBank',
+          'openingCapital', 'nextSalesSeq', 'nextPurchaseSeq', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        isNonEmptyStr(data.name, 160) &&
+        isOptionalStr(data, 'gstin', 15) &&
+        isNonEmptyStr(data.stateCode, 2) &&
+        isNonEmptyStr(data.stateName, 64) &&
+        isOptionalStr(data, 'address', 300) &&
+        isOptionalStr(data, 'phone', 24) &&
+        isOptionalStr(data, 'email', 120) &&
+        isNonEmptyStr(data.financialYear, 16) &&
+        isNonNegNum(data.openingCash) &&
+        isNum(data.openingBank) &&
+        isNum(data.openingCapital) &&
+        data.nextSalesSeq is int && data.nextSalesSeq >= 1 &&
+        data.nextPurchaseSeq is int && data.nextPurchaseSeq >= 1 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMember(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'terminalName', 'joinedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'role', 'terminalName', 'joinCode', 'joinedAt']) &&
+        isValidId(data.uid) &&
+        isNonEmptyStr(data.displayName, 120) &&
+        data.role in ['owner', 'accountant', 'operator'] &&
+        isNonEmptyStr(data.terminalName, 80) &&
+        isOptionalStr(data, 'joinCode', 32) &&
+        data.joinedAt is timestamp;
+    }
+
+    function isValidJoinCode(data) {
+      return data.keys().hasAll(['code', 'role', 'active', 'createdBy', 'createdAt']) &&
+        data.keys().hasOnly(['code', 'role', 'active', 'createdBy', 'createdAt']) &&
+        isValidId(data.code) &&
+        data.code.size() <= 32 &&
+        data.role in ['accountant', 'operator'] &&
+        data.active is bool &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidTerminal(data) {
+      return data.keys().hasAll(['terminalId', 'name', 'platform', 'operatorUid', 'operatorName', 'lastSyncAt']) &&
+        data.keys().hasOnly(['terminalId', 'name', 'platform', 'operatorUid', 'operatorName', 'lastSyncAt']) &&
+        isValidId(data.terminalId) &&
+        isNonEmptyStr(data.name, 80) &&
+        isNonEmptyStr(data.platform, 64) &&
+        isValidId(data.operatorUid) &&
+        isNonEmptyStr(data.operatorName, 120) &&
+        data.lastSyncAt is timestamp;
+    }
+
+    function isValidItem(data) {
+      return data.keys().hasAll([
+          'sku', 'name', 'category', 'hsnCode', 'unit', 'purchasePrice',
+          'sellingPrice', 'gstRate', 'openingStock', 'currentStock',
+          'reorderLevel', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'sku', 'name', 'category', 'hsnCode', 'unit', 'purchasePrice',
+          'sellingPrice', 'gstRate', 'openingStock', 'currentStock',
+          'reorderLevel', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isNonEmptyStr(data.sku, 40) &&
+        isNonEmptyStr(data.name, 160) &&
+        isNonEmptyStr(data.category, 80) &&
+        isNonEmptyStr(data.hsnCode, 12) &&
+        isNonEmptyStr(data.unit, 16) &&
+        isNonNegNum(data.purchasePrice) &&
+        isNonNegNum(data.sellingPrice) &&
+        isNonNegNum(data.gstRate) && data.gstRate <= 28 &&
+        isNonNegNum(data.openingStock) &&
+        isNum(data.currentStock) &&
+        isNonNegNum(data.reorderLevel) &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidParty(data) {
+      return data.keys().hasAll(['name', 'type', 'stateCode', 'stateName', 'openingBalance', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'name', 'type', 'gstin', 'stateCode', 'stateName', 'phone',
+          'email', 'address', 'openingBalance', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isNonEmptyStr(data.name, 160) &&
+        data.type in ['customer', 'supplier', 'both'] &&
+        isOptionalStr(data, 'gstin', 15) &&
+        isNonEmptyStr(data.stateCode, 2) &&
+        isNonEmptyStr(data.stateName, 64) &&
+        isOptionalStr(data, 'phone', 24) &&
+        isOptionalStr(data, 'email', 120) &&
+        isOptionalStr(data, 'address', 300) &&
+        isNum(data.openingBalance) &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidVoucher(data) {
+      return data.keys().hasAll([
+          'voucherType', 'voucherNumber', 'date', 'partyName', 'supplyType',
+          'paymentMode', 'paidAmount', 'taxableAmount', 'cgstAmount',
+          'sgstAmount', 'igstAmount', 'totalAmount', 'cogsAmount', 'status',
+          'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'voucherType', 'voucherNumber', 'date', 'dueDate', 'partyId', 'partyName',
+          'partyGstin', 'partyStateCode', 'supplyType', 'paymentMode',
+          'paidAmount', 'taxableAmount', 'cgstAmount', 'sgstAmount', 'igstAmount',
+          'totalAmount', 'cogsAmount', 'expenseCategory', 'notes', 'status',
+          'reverseCharge', 'extraChargeLabel', 'extraChargeAmount', 'extraChargeGstRate',
+          'extraChargeRcm', 'extraChargeMode', 'rcmCgstAmount', 'rcmSgstAmount', 'rcmIgstAmount',
+          'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.voucherType in ['sales', 'purchase', 'expense', 'receipt', 'payment', 'stock_adjustment'] &&
+        isNonEmptyStr(data.voucherNumber, 40) &&
+        isNonEmptyStr(data.date, 10) &&
+        isOptionalStr(data, 'dueDate', 10) &&
+        isOptionalStr(data, 'partyId', 128) &&
+        isNonEmptyStr(data.partyName, 160) &&
+        isOptionalStr(data, 'partyGstin', 15) &&
+        isOptionalStr(data, 'partyStateCode', 2) &&
+        data.supplyType in ['intra', 'inter', 'na'] &&
+        data.paymentMode in ['cash', 'bank', 'credit', 'na'] &&
+        isNonNegNum(data.paidAmount) &&
+        isNonNegNum(data.taxableAmount) &&
+        isNonNegNum(data.cgstAmount) &&
+        isNonNegNum(data.sgstAmount) &&
+        isNonNegNum(data.igstAmount) &&
+        isNonNegNum(data.totalAmount) &&
+        isNum(data.cogsAmount) &&
+        isOptionalStr(data, 'expenseCategory', 64) &&
+        isOptionalStr(data, 'notes', 500) &&
+        data.status in ['posted', 'paid', 'partial', 'void'] &&
+        isOptionalBool(data, 'reverseCharge') &&
+        isOptionalStr(data, 'extraChargeLabel', 64) &&
+        isOptionalNonNegNum(data, 'extraChargeAmount') &&
+        (!('extraChargeGstRate' in data) || (isNonNegNum(data.extraChargeGstRate) && data.extraChargeGstRate <= 28)) &&
+        isOptionalBool(data, 'extraChargeRcm') &&
+        (!('extraChargeMode' in data) || data.extraChargeMode in ['bill', 'cash', 'bank']) &&
+        isOptionalNonNegNum(data, 'rcmCgstAmount') &&
+        isOptionalNonNegNum(data, 'rcmSgstAmount') &&
+        isOptionalNonNegNum(data, 'rcmIgstAmount') &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidVoucherLine(data) {
+      return data.keys().hasAll([
+          'voucherId', 'voucherType', 'voucherNumber', 'date', 'itemId',
+          'itemName', 'sku', 'hsnCode', 'unit', 'qty', 'rate', 'discountPct',
+          'gstRate', 'taxableValue', 'cgstAmount', 'sgstAmount', 'igstAmount',
+          'lineTotal', 'costAtSale', 'createdBy', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'voucherId', 'voucherType', 'voucherNumber', 'date', 'itemId',
+          'itemName', 'sku', 'hsnCode', 'unit', 'qty', 'rate', 'discountPct',
+          'gstRate', 'taxableValue', 'cgstAmount', 'sgstAmount', 'igstAmount',
+          'lineTotal', 'costAtSale', 'createdBy', 'createdAt'
+        ]) &&
+        isValidId(data.voucherId) &&
+        data.voucherType in ['sales', 'purchase', 'stock_adjustment'] &&
+        isNonEmptyStr(data.voucherNumber, 40) &&
+        isNonEmptyStr(data.date, 10) &&
+        isValidId(data.itemId) &&
+        isNonEmptyStr(data.itemName, 160) &&
+        isNonEmptyStr(data.sku, 40) &&
+        isNonEmptyStr(data.hsnCode, 12) &&
+        isNonEmptyStr(data.unit, 16) &&
+        isNum(data.qty) &&
+        isNonNegNum(data.rate) &&
+        isNonNegNum(data.discountPct) && data.discountPct <= 100 &&
+        isNonNegNum(data.gstRate) && data.gstRate <= 28 &&
+        isNonNegNum(data.taxableValue) &&
+        isNonNegNum(data.cgstAmount) &&
+        isNonNegNum(data.sgstAmount) &&
+        isNonNegNum(data.igstAmount) &&
+        isNonNegNum(data.lineTotal) &&
+        isNum(data.costAtSale) &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidGstFiling(data) {
+      return data.keys().hasAll([
+          'returnType', 'period', 'status', 'taxableTotal', 'taxTotal',
+          'itcTotal', 'netPayable', 'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'returnType', 'period', 'status', 'arn', 'filedDate',
+          'taxableTotal', 'taxTotal', 'itcTotal', 'netPayable',
+          'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.returnType in ['GSTR-1', 'GSTR-3B'] &&
+        isNonEmptyStr(data.period, 7) &&
+        data.status in ['draft', 'ready', 'filed'] &&
+        isOptionalStr(data, 'arn', 40) &&
+        isOptionalStr(data, 'filedDate', 10) &&
+        isNonNegNum(data.taxableTotal) &&
+        isNonNegNum(data.taxTotal) &&
+        isNonNegNum(data.itcTotal) &&
+        isNum(data.netPayable) &&
+        isValidId(data.updatedBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // User Workspace Preferences & Memberships
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow create: if isOwner(userId) && isValidId(userId) && isValidUserProfile(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId) && isValidId(userId) && isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'activeCompanyId', 'updatedAt']);
+
+      match /memberships/{companyId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(companyId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(companyId) &&
+          isValidUserMembership(incoming()) &&
+          incoming().companyId == companyId &&
+          incoming().joinedAt == request.time;
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(companyId) &&
+          isValidUserMembership(incoming()) &&
+          incoming().companyId == existing().companyId &&
+          incoming().joinedAt == existing().joinedAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['companyName', 'role']);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(companyId);
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Company Workspaces & Accounting Subcollections
+    // -------------------------------------------------------------------------
+    match /companies/{companyId} {
+      allow get: if isVerifiedUser() && isValidId(companyId) && (
+        existing().ownerId == request.auth.uid ||
+        exists(/databases/$(database)/documents/companies/$(companyId)/members/$(request.auth.uid))
+      );
+      allow list: if isVerifiedUser() && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedUser() && isValidId(companyId) && isValidCompany(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() && isValidId(companyId) && isValidCompany(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (existing().ownerId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'gstin', 'stateCode', 'stateName', 'address', 'phone', 'email',
+              'financialYear', 'openingCash', 'openingBank', 'openingCapital',
+              'nextSalesSeq', 'nextPurchaseSeq', 'updatedAt'
+            ])
+          ) ||
+          (isCompanyMember(companyId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['nextSalesSeq', 'nextPurchaseSeq', 'updatedAt'])
+          )
+        );
+      allow delete: if isVerifiedUser() && isValidId(companyId) && existing().ownerId == request.auth.uid;
+
+      // Members
+      match /members/{memberId} {
+        allow get: if isVerifiedUser() && isValidId(companyId) && isValidId(memberId) &&
+          (memberId == request.auth.uid || isCompanyOwner(companyId));
+        allow list: if isVerifiedUser() && isCompanyOwner(companyId);
+        allow create: if isVerifiedUser() && isValidId(companyId) && isValidId(memberId) &&
+          isValidMember(incoming()) &&
+          memberId == request.auth.uid &&
+          incoming().uid == request.auth.uid &&
+          incoming().joinedAt == request.time && (
+            isCompanyOwner(companyId) ||
+            (
+              'joinCode' in incoming() &&
+              isValidId(incoming().joinCode) &&
+              exists(/databases/$(database)/documents/companies/$(companyId)/joinCodes/$(incoming().joinCode)) &&
+              get(/databases/$(database)/documents/companies/$(companyId)/joinCodes/$(incoming().joinCode)).data.active == true &&
+              incoming().role == get(/databases/$(database)/documents/companies/$(companyId)/joinCodes/$(incoming().joinCode)).data.role
+            )
+          );
+        allow update: if isVerifiedUser() && isValidId(companyId) && isValidId(memberId) &&
+          isValidMember(incoming()) &&
+          incoming().uid == existing().uid &&
+          incoming().joinedAt == existing().joinedAt && (
+            (isCompanyOwner(companyId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['role', 'terminalName', 'displayName'])) ||
+            (memberId == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['terminalName', 'displayName']))
+          );
+        allow delete: if isVerifiedUser() && isValidId(companyId) && isValidId(memberId) &&
+          (isCompanyOwner(companyId) || memberId == request.auth.uid);
+      }
+
+      // Join Codes (Terminal Pairing Keys)
+      match /joinCodes/{codeId} {
+        allow get: if isVerifiedUser() && isValidId(companyId) && isValidId(codeId);
+        allow list: if isVerifiedUser() && isCompanyOwner(companyId);
+        allow create: if isVerifiedUser() && isValidId(companyId) && isValidId(codeId) &&
+          isCompanyOwner(companyId) &&
+          isValidJoinCode(incoming()) &&
+          incoming().code == codeId &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time;
+        allow update: if isVerifiedUser() && isValidId(companyId) && isValidId(codeId) &&
+          isCompanyOwner(companyId) &&
+          isValidJoinCode(incoming()) &&
+          incoming().code == existing().code &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['active', 'role']);
+        allow delete: if isVerifiedUser() && isValidId(companyId) && isValidId(codeId) && isCompanyOwner(companyId);
+      }
+
+      // Connected Windows Terminals
+      match /terminals/{terminalId} {
+        allow get: if isVerifiedUser() && isValidId(companyId) && isValidId(terminalId) && isCompanyMember(companyId);
+        allow list: if isVerifiedUser() && isCompanyMember(companyId);
+        allow create: if isVerifiedUser() && isValidId(companyId) && isValidId(terminalId) &&
+          isCompanyMember(companyId) &&
+          isValidTerminal(incoming()) &&
+          incoming().terminalId == terminalId &&
+          incoming().operatorUid == request.auth.uid &&
+          incoming().lastSyncAt == request.time;
+        allow update: if isVerifiedUser() && isValidId(companyId) && isValidId(terminalId) &&
+          isCompanyMember(companyId) &&
+          isValidTerminal(incoming()) &&
+          incoming().terminalId == existing().terminalId &&
+          incoming().operatorUid == request.auth.uid &&
+          incoming().lastSyncAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'platform', 'operatorUid', 'operatorName', 'lastSyncAt']);
+        allow delete: if isVerifiedUser() && isValidId(companyId) && isValidId(terminalId) && isCompanyOwner(companyId);
+      }
+
+      // Inventory Items
+      match /items/{itemId} {
+        allow get: if isVerifiedUser() && isValidId(companyId) && isValidId(itemId) && isCompanyMember(companyId);
+        allow list: if isVerifiedUser() && isCompanyMember(companyId);
+        allow create: if isVerifiedUser() && isValidId(companyId) && isValidId(itemId) &&
+          isCompanyMember(companyId) &&
+          isValidItem(incoming()) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser() && isValidId(companyId) && isValidId(itemId) &&
+          isCompanyMember(companyId) &&
+          isValidItem(incoming()) &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'sku', 'name', 'category', 'hsnCode', 'unit', 'purchasePrice',
+              'sellingPrice', 'gstRate', 'openingStock', 'currentStock',
+              'reorderLevel', 'updatedAt'
+            ])
+          );
+        allow delete: if isVerifiedUser() && isValidId(companyId) && isValidId(itemId) && isCompanyOwner(companyId);
+      }
+
+      // Parties (Customers & Suppliers)
+      match /parties/{partyId} {
+        allow get: if isVerifiedUser() && isValidId(companyId) && isValidId(partyId) && isCompanyMember(companyId);
+        allow list: if isVerifiedUser() && isCompanyMember(companyId);
+        allow create: if isVerifiedUser() && isValidId(companyId) && isValidId(partyId) &&
+          isCompanyMember(companyId) &&
+          isValidParty(incoming()) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser() && isValidId(companyId) && isValidId(partyId) &&
+          isCompanyMember(companyId) &&
+          isValidParty(incoming()) &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'type', 'gstin', 'stateCode', 'stateName', 'phone',
+            'email', 'address', 'openingBalance', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedUser() && isValidId(companyId) && isValidId(partyId) && isCompanyOwner(companyId);
+      }
+
+      // Accounting Vouchers
+      match /vouchers/{voucherId} {
+        allow get: if isVerifiedUser() && isValidId(companyId) && isValidId(voucherId) && isCompanyMember(companyId);
+        allow list: if isVerifiedUser() && isCompanyMember(companyId);
+        allow create: if isVerifiedUser() && isValidId(companyId) && isValidId(voucherId) &&
+          isCompanyMember(companyId) &&
+          isValidVoucher(incoming()) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser() && isValidId(companyId) && isValidId(voucherId) &&
+          isCompanyMember(companyId) &&
+          isValidVoucher(incoming()) &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            (
+              existing().status != 'void' &&
+              existing().voucherType in ['sales', 'purchase'] &&
+              incoming().voucherType == existing().voucherType &&
+              incoming().status != 'void' &&
+              incoming().expenseCategory == existing().expenseCategory &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'voucherNumber', 'date', 'dueDate', 'partyId', 'partyName',
+                'partyGstin', 'partyStateCode', 'supplyType', 'paymentMode',
+                'paidAmount', 'taxableAmount', 'cgstAmount', 'sgstAmount',
+                'igstAmount', 'totalAmount', 'cogsAmount', 'notes', 'status',
+                'reverseCharge', 'extraChargeLabel', 'extraChargeAmount',
+                'extraChargeGstRate', 'extraChargeRcm', 'extraChargeMode',
+                'rcmCgstAmount', 'rcmSgstAmount', 'rcmIgstAmount',
+                'updatedAt'
+              ])
+            ) ||
+            (
+              (existing().status != 'void' || isCompanyOwner(companyId)) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['paidAmount', 'status', 'notes', 'updatedAt'])
+            )
+          );
+        allow delete: if isVerifiedUser() && isValidId(companyId) && isValidId(voucherId) && isCompanyOwner(companyId);
+      }
+
+      // Voucher Line Items
+      match /voucherLines/{lineId} {
+        allow get: if isVerifiedUser() && isValidId(companyId) && isValidId(lineId) && isCompanyMember(companyId);
+        allow list: if isVerifiedUser() && isCompanyMember(companyId);
+        allow create: if isVerifiedUser() && isValidId(companyId) && isValidId(lineId) &&
+          isCompanyMember(companyId) &&
+          isValidVoucherLine(incoming()) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          existsAfter(/databases/$(database)/documents/companies/$(companyId)/vouchers/$(incoming().voucherId));
+        allow delete: if isVerifiedUser() && isValidId(companyId) && isValidId(lineId) && isCompanyMember(companyId);
+      }
+
+      // GST Return Filing Logs
+      match /gstFilings/{filingId} {
+        allow get: if isVerifiedUser() && isValidId(companyId) && isValidId(filingId) && isCompanyMember(companyId);
+        allow list: if isVerifiedUser() && isCompanyMember(companyId);
+        allow create: if isVerifiedUser() && isValidId(companyId) && isValidId(filingId) &&
+          isCompanyMember(companyId) &&
+          isValidGstFiling(incoming()) &&
+          incoming().updatedBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser() && isValidId(companyId) && isValidId(filingId) &&
+          isCompanyMember(companyId) &&
+          isValidGstFiling(incoming()) &&
+          incoming().returnType == existing().returnType &&
+          incoming().period == existing().period &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedBy == request.auth.uid &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'arn', 'filedDate', 'taxableTotal', 'taxTotal',
+            'itcTotal', 'netPayable', 'updatedBy', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedUser() && isValidId(companyId) && isValidId(filingId) && isCompanyOwner(companyId);
+      }
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "LedgerGrid",
+  "description": "Multi-PC cloud-synced accounting, inventory management, Profit & Loss, Balance Sheet, and GST return filing software for Windows.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
